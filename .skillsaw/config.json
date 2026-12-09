@@ -1,0 +1,8 @@
+{
+  "livery": {
+    "name": "Railyard",
+    "accent": "#7e22ce",
+    "accentDark": "#d8b4fe",
+    "logo": "docs/site/logo.svg"
+  }
+}
