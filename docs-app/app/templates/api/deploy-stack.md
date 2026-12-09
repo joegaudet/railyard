@@ -35,6 +35,17 @@ For each service of the spec, `deployStack`:
 
 A second run with the same spec changes nothing and starts no deploy.
 
+## A repo on a branch
+
+A repo service can name the branch that deploys, and it can stop the deploy on each push:
+
+```ts
+collector: { repo: 'joegaudet/benchdog', branch: 'release', autoDeploy: false }
+```
+
+A change of `branch` moves the deploy trigger of the environment, then deploys one time. A
+change of `autoDeploy` does not deploy.
+
 ## What it does not do
 
 `deployStack` does not delete a service, a variable or a volume that is not in the spec.

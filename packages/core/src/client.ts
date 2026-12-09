@@ -57,8 +57,11 @@ export type DeploymentStatus =
   | 'SUCCESS'
   | 'WAITING'
 
-/** An image (`clickhouse/clickhouse-server:25.3`) or a GitHub repo (`owner/name`). */
-export type ServiceSource = { image: string } | { repo: string }
+/**
+ * An image (`clickhouse/clickhouse-server:25.3`) or a GitHub repo (`owner/name`). A repo can
+ * name the branch that deploys. Without `branch`, Railway uses the default branch of the repo.
+ */
+export type ServiceSource = { image: string } | { repo: string; branch?: string }
 export type Variables = Record<string, string>
 
 export interface Named {
@@ -289,9 +292,12 @@ export function createClient(options: ClientOptions = {}) {
       source?: ServiceSource
       variables?: Variables
     }): Promise<Named> {
+      // ServiceSourceInput has no branch: the branch is a field of ServiceCreateInput.
+      const { source, ...rest } = input
+      const { branch, ...plain } = (source ?? {}) as { branch?: string }
       const data = await request<{ serviceCreate: Named }>(
         `mutation($input: ServiceCreateInput!) { serviceCreate(input: $input) { id name } }`,
-        { input },
+        { input: { ...rest, ...(source && { source: plain }), ...(branch && { branch }) } },
       )
       return data.serviceCreate
     },
@@ -309,14 +315,79 @@ export function createClient(options: ClientOptions = {}) {
       return data.serviceInstance.source
     },
 
-    /** Change the source of a service. This does not deploy: call `deploy`. */
+    /**
+     * Change the source of a service. This does not deploy: call `deploy`. A repo goes through
+     * `serviceConnect`, because only its input has a `branch`. An image goes through
+     * `serviceInstanceUpdate`, in this environment only.
+     */
     async updateServiceSource(serviceId: string, environmentId: string, source: ServiceSource) {
+      if ('repo' in source) {
+        await request(
+          `mutation($id: String!, $input: ServiceConnectInput!) {
+            serviceConnect(id: $id, input: $input) { id } }`,
+          { id: serviceId, input: source },
+        )
+        return true
+      }
       const data = await request<{ serviceInstanceUpdate: boolean }>(
         `mutation($serviceId: String!, $environmentId: String, $input: ServiceInstanceUpdateInput!) {
           serviceInstanceUpdate(serviceId: $serviceId, environmentId: $environmentId, input: $input) }`,
         { serviceId, environmentId, input: { source } },
       )
       return data.serviceInstanceUpdate
+    },
+
+    /** The deploy triggers of a service in one environment: the repo and branch that deploy. */
+    async deploymentTriggers(scope: {
+      projectId: string
+      environmentId: string
+      serviceId: string
+    }): Promise<{ id: string; repository: string; branch: string }[]> {
+      const data = await request<{
+        deploymentTriggers: {
+          edges: { node: { id: string; repository: string; branch: string } }[]
+        }
+      }>(
+        `query($projectId: String!, $environmentId: String!, $serviceId: String!, $first: Int) {
+          deploymentTriggers(projectId: $projectId, environmentId: $environmentId,
+            serviceId: $serviceId, first: $first) { edges { node { id repository branch } } } }`,
+        { ...scope, first: PAGE },
+      )
+      return nodes(data.deploymentTriggers)
+    },
+
+    /** Move a deploy trigger to another branch. */
+    async updateDeploymentTriggerBranch(id: string, branch: string) {
+      await request(
+        `mutation($id: String!, $input: DeploymentTriggerUpdateInput!) {
+          deploymentTriggerUpdate(id: $id, input: $input) { id } }`,
+        { id, input: { branch } },
+      )
+    },
+
+    /** Is a deploy on each push to the branch on? */
+    async autoDeploy(scope: { projectId: string; environmentId: string; serviceId: string }) {
+      const data = await request<{ serviceInstanceAutoDeployStatus: { enabled: boolean } }>(
+        `query($projectId: String!, $environmentId: String!, $serviceId: String!) {
+          serviceInstanceAutoDeployStatus(projectId: $projectId, environmentId: $environmentId,
+            serviceId: $serviceId) { enabled } }`,
+        scope,
+      )
+      return data.serviceInstanceAutoDeployStatus.enabled
+    },
+
+    async setAutoDeploy(scope: {
+      projectId: string
+      environmentId: string
+      serviceId: string
+      enabled: boolean
+    }) {
+      const data = await request<{ serviceInstanceAutoDeployUpdate: { enabled: boolean } }>(
+        `mutation($input: ServiceInstanceAutoDeployUpdateInput!) {
+          serviceInstanceAutoDeployUpdate(input: $input) { enabled } }`,
+        { input: scope },
+      )
+      return data.serviceInstanceAutoDeployUpdate.enabled
     },
 
     /** The variables of a service in one environment, without the values that Railway adds. */

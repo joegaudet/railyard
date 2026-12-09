@@ -5,6 +5,10 @@ export interface ServiceSpec {
   image?: string
   /** A GitHub repo, `owner/name`. Set this or `image`. */
   repo?: string
+  /** The branch of `repo` that deploys. Without it, Railway uses the default branch. */
+  branch?: string
+  /** For a repo: `false` stops a deploy on each push to the branch. Not set: no change. */
+  autoDeploy?: boolean
   /** Variables to set. Railyard does not delete a variable that is not in the spec. */
   variables?: Variables
   /** One volume, mounted at `mountPath`. */
@@ -21,7 +25,17 @@ export interface StackSpec {
 }
 
 export type Change =
-  'create' | 'source' | 'variables' | 'volume' | 'service domain' | 'custom domain'
+  | 'create'
+  | 'source'
+  | 'branch'
+  | 'auto-deploy'
+  | 'variables'
+  | 'volume'
+  | 'service domain'
+  | 'custom domain'
+
+/** These changes do not need a deploy. Each other change does. */
+const NO_DEPLOY: Change[] = ['auto-deploy', 'service domain', 'custom domain']
 
 export interface ServiceResult {
   name: string
@@ -35,8 +49,10 @@ export interface ServiceResult {
 }
 
 const sourceOf = (name: string, spec: ServiceSpec): ServiceSource => {
+  if (spec.repo) return { repo: spec.repo, ...(spec.branch && { branch: spec.branch }) }
+  if (spec.branch !== undefined || spec.autoDeploy !== undefined)
+    throw new Error(`railyard: ${name}: branch and autoDeploy need a repo`)
   if (spec.image) return { image: spec.image }
-  if (spec.repo) return { repo: spec.repo }
   throw new Error(`railyard: ${name}: set image or repo`)
 }
 
@@ -81,6 +97,17 @@ export async function deployStack(
       ) {
         await railway.updateServiceSource(serviceId, environmentId, source)
         changes.push('source')
+      } else if ('repo' in source && source.branch) {
+        const triggers = await railway.deploymentTriggers(scope())
+        const trigger = triggers.find(t => t.repository === source.repo) ?? triggers[0]
+        if (!trigger) {
+          // A repo service with no trigger: connect it again, with the branch.
+          await railway.updateServiceSource(serviceId, environmentId, source)
+          changes.push('branch')
+        } else if (trigger.branch !== source.branch) {
+          await railway.updateDeploymentTriggerBranch(trigger.id, source.branch)
+          changes.push('branch')
+        }
       }
       if (service.variables) {
         const now = await railway.variables(scope())
@@ -91,6 +118,13 @@ export async function deployStack(
           await railway.upsertVariables({ ...scope(), variables: changed, skipDeploys: true })
           changes.push('variables')
         }
+      }
+    }
+
+    if (service.autoDeploy !== undefined) {
+      if ((await railway.autoDeploy(scope())) !== service.autoDeploy) {
+        await railway.setAutoDeploy({ ...scope(), enabled: service.autoDeploy })
+        changes.push('auto-deploy')
       }
     }
 
@@ -126,8 +160,7 @@ export async function deployStack(
       url = `https://${custom ?? generated}`
     }
 
-    // Domains do not need a deploy. Each other change does.
-    const deploy = changes.some(c => c !== 'service domain' && c !== 'custom domain')
+    const deploy = changes.some(c => !NO_DEPLOY.includes(c))
     results.push({
       name,
       serviceId,

@@ -39,6 +39,11 @@ service by its name. It creates a missing service, volume or domain, and it upda
 image, repo or variable. Then it deploys each changed service one time. A second run with the
 same spec changes nothing and starts no deploy.
 
+A repo service can set `branch`, the branch that deploys. On a new service, Railyard sends it
+in `ServiceCreateInput.branch`. On an existing service, it moves the deploy trigger of the
+environment with `deploymentTriggerUpdate`. `autoDeploy: false` stops a deploy on each push to
+that branch (`serviceInstanceAutoDeployUpdate`).
+
 `deployStack` does not delete a service, a variable or a volume that is not in the spec.
 
 ## The CLI

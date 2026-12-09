@@ -8,7 +8,15 @@ type Input = Record<string, unknown>
 /** A Railway project in memory: the fake server reads and changes it. */
 function railwayState() {
   const state = {
-    services: [] as { id: string; name: string; image?: string; repo?: string; vars: Input }[],
+    services: [] as {
+      id: string
+      name: string
+      image?: string
+      repo?: string
+      branch?: string
+      autoDeploy: boolean
+      vars: Input
+    }[],
     volumes: [] as { id: string; serviceId: string; mountPath: string }[],
     serviceDomains: [] as { id: string; serviceId: string; domain: string }[],
     customDomains: [] as { id: string; serviceId: string; domain: string }[],
@@ -25,12 +33,21 @@ function railwayState() {
       services: edges(state.services.map(({ id, name }) => ({ id, name }))),
     }),
     serviceCreate: ({ input }: Input) => {
-      const { name, source, variables } = input as {
+      const { name, source, variables, branch } = input as {
         name: string
         source: { image?: string; repo?: string }
         variables?: Input
+        branch?: string
       }
-      const created = { id: id('s'), name, ...source, vars: { ...variables } }
+      // A repo service gets a deploy trigger on its branch, or on main.
+      const created = {
+        id: id('s'),
+        name,
+        ...source,
+        ...(source.repo && { branch: branch ?? 'main' }),
+        autoDeploy: true,
+        vars: { ...variables },
+      }
       state.services.push(created)
       return { id: created.id, name }
     },
@@ -41,6 +58,28 @@ function railwayState() {
     serviceInstanceUpdate: ({ serviceId, input }: Input) => {
       Object.assign(service(serviceId), (input as { source: Input }).source)
       return true
+    },
+    deploymentTriggers: ({ serviceId }: Input) => {
+      const { id, repo, branch } = service(serviceId)
+      return edges(repo ? [{ id: `t-${id}`, repository: repo, branch }] : [])
+    },
+    deploymentTriggerUpdate: ({ id, input }: Input) => {
+      const target = state.services.find(s => `t-${s.id}` === id)!
+      target.branch = (input as { branch: string }).branch
+      return { id }
+    },
+    serviceConnect: ({ id, input }: Input) => {
+      const { repo, branch } = input as { repo: string; branch: string }
+      Object.assign(service(id), { repo, branch, image: undefined })
+      return { id, name: service(id).name }
+    },
+    serviceInstanceAutoDeployStatus: ({ serviceId }: Input) => ({
+      enabled: service(serviceId).autoDeploy,
+    }),
+    serviceInstanceAutoDeployUpdate: ({ input }: Input) => {
+      const { serviceId, enabled } = input as { serviceId: string; enabled: boolean }
+      service(serviceId).autoDeploy = enabled
+      return { enabled }
     },
     variables: ({ serviceId }: Input) => service(serviceId).vars,
     variableCollectionUpsert: ({ input }: Input) => {
@@ -111,6 +150,9 @@ const MUTATIONS = [
   'serviceDomainCreate',
   'customDomainCreate',
   'serviceInstanceDeployV2',
+  'deploymentTriggerUpdate',
+  'serviceConnect',
+  'serviceInstanceAutoDeployUpdate',
 ]
 
 let server: Awaited<ReturnType<typeof fakeRailway>> | undefined
@@ -211,5 +253,103 @@ describe('deployStack', () => {
     await expect(
       deployStack(railway, { projectId: 'p1', environmentId: 'e1', services: { web: {} } }),
     ).rejects.toThrow(/web: set image or repo/)
+  })
+
+  it('refuses a branch on an image service', async () => {
+    const railway = createClient({ token: 't', endpoint: 'http://127.0.0.1:1' })
+    await expect(
+      deployStack(railway, {
+        projectId: 'p1',
+        environmentId: 'e1',
+        services: { web: { image: 'nginx:1', branch: 'main' } },
+      }),
+    ).rejects.toThrow(/web: branch and autoDeploy need a repo/)
+  })
+
+  describe('a repo service on a branch', () => {
+    const collector = (branch: string, autoDeploy?: boolean): StackSpec => ({
+      projectId: 'p1',
+      environmentId: 'e1',
+      services: {
+        collector: {
+          repo: 'joegaudet/benchdog',
+          branch,
+          ...(autoDeploy !== undefined && { autoDeploy }),
+        },
+      },
+    })
+
+    it('creates the service on the branch, with auto-deploy off', async () => {
+      const { state, handlers } = railwayState()
+      server = await fakeRailway(handlers)
+      const railway = createClient({ token: 't', endpoint: server.endpoint })
+
+      const result = await deployStack(railway, collector('release', false))
+
+      expect(server.calls.find(c => c.fields[0] === 'serviceCreate')!.variables.input).toEqual({
+        projectId: 'p1',
+        environmentId: 'e1',
+        name: 'collector',
+        source: { repo: 'joegaudet/benchdog' },
+        branch: 'release',
+      })
+      expect(state.services[0]).toMatchObject({ branch: 'release', autoDeploy: false })
+      expect(result.services[0]!.changes).toEqual(['create', 'auto-deploy'])
+    })
+
+    it('changes nothing on a second run with the same branch', async () => {
+      const { handlers } = railwayState()
+      server = await fakeRailway(handlers)
+      const railway = createClient({ token: 't', endpoint: server.endpoint })
+      await deployStack(railway, collector('release', false))
+      const before = server.calls.length
+
+      const result = await deployStack(railway, collector('release', false))
+
+      const second = server.calls.slice(before).flatMap(call => call.fields)
+      expect(second.filter(field => MUTATIONS.includes(field))).toEqual([])
+      expect(server.calls.slice(before).some(c => /^\s*mutation/.test(c.query))).toBe(false)
+      expect(result.services[0]!.changes).toEqual([])
+    })
+
+    it('moves the deploy trigger to a new branch, then deploys once', async () => {
+      const { state, handlers } = railwayState()
+      server = await fakeRailway(handlers)
+      const railway = createClient({ token: 't', endpoint: server.endpoint })
+      await deployStack(railway, collector('release'))
+      const before = server.calls.length
+
+      const result = await deployStack(railway, collector('release-2'))
+
+      const second = server.calls.slice(before).flatMap(call => call.fields)
+      expect(second.filter(field => MUTATIONS.includes(field))).toEqual([
+        'deploymentTriggerUpdate',
+        'serviceInstanceDeployV2',
+      ])
+      expect(state.services[0]!.branch).toBe('release-2')
+      expect(result.services[0]!.changes).toEqual(['branch'])
+    })
+
+    it('connects an image service to the repo and the branch', async () => {
+      const { state, handlers } = railwayState()
+      server = await fakeRailway(handlers)
+      const railway = createClient({ token: 't', endpoint: server.endpoint })
+      await deployStack(railway, {
+        projectId: 'p1',
+        environmentId: 'e1',
+        services: { collector: { image: 'otel/opentelemetry-collector-contrib:0.120.0' } },
+      })
+      const before = server.calls.length
+
+      const result = await deployStack(railway, collector('release'))
+
+      const second = server.calls.slice(before).flatMap(call => call.fields)
+      expect(second.filter(field => MUTATIONS.includes(field))).toEqual([
+        'serviceConnect',
+        'serviceInstanceDeployV2',
+      ])
+      expect(state.services[0]).toMatchObject({ repo: 'joegaudet/benchdog', branch: 'release' })
+      expect(result.services[0]!.changes).toEqual(['source'])
+    })
   })
 })
