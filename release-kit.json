@@ -1,0 +1,9 @@
+{
+  "repo": "joegaudet/railyard",
+  "node": "24.11.1",
+  "npm": {
+    "packages": "packages/*",
+    "legalFiles": ["LICENSE"]
+  },
+  "pages": false
+}

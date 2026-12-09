@@ -1,0 +1,1 @@
+{ "order": ["client", "deploy-stack", "pr-environments", "cli"] }

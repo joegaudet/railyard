@@ -1,0 +1,18 @@
+.DS_Store
+node_modules/
+dist/
+*.tsbuildinfo
+.idea/
+coverage/
+tmp/
+testem.log
+.eslintcache
+
+# Copied into each package by its prepack (scripts/legal-files.mjs).
+packages/*/LICENSE
+
+# Built by the guide build.
+docs/site/guide/
+docs/site/404.html
+# Copied in by `pnpm site:css`.
+docs/site/joinery/

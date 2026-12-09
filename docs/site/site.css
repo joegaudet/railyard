@@ -1,0 +1,135 @@
+/* The Railyard landing page. The Joinery tokens come after this file, so this layer is below. */
+@layer site {
+  :root {
+    --site-accent: #7e22ce;
+    --site-bg: #ffffff;
+    --site-fg: #172026;
+    --site-muted: #51606a;
+    --site-border: #dfe6ea;
+    --site-surface: #f4f7f8;
+    color-scheme: light dark;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --site-accent: #d8b4fe;
+      --site-bg: #0b1215;
+      --site-fg: #e5eef1;
+      --site-muted: #98a8ae;
+      --site-border: #22323a;
+      --site-surface: #121b1f;
+    }
+  }
+
+  body {
+    margin: 0;
+    background: var(--site-bg);
+    color: var(--site-fg);
+    font-family: Inter, system-ui, sans-serif;
+    line-height: 1.6;
+  }
+
+  a {
+    color: var(--site-accent);
+  }
+
+  .container {
+    max-width: 68rem;
+    margin: 0 auto;
+    padding: 0 1rem;
+  }
+
+  .skip-link {
+    position: absolute;
+    left: -999px;
+  }
+
+  .skip-link:focus {
+    left: 1rem;
+    top: 1rem;
+  }
+
+  .site-nav {
+    border-bottom: 1px solid var(--site-border);
+  }
+
+  .site-nav .container {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 3.5rem;
+  }
+
+  .site-nav ul {
+    display: flex;
+    gap: 1rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: inherit;
+    font-weight: 700;
+    text-decoration: none;
+  }
+
+  .hero {
+    padding: 3rem 0;
+    background: var(--site-surface);
+  }
+
+  .hero h1 {
+    max-width: 40rem;
+    font-size: clamp(2rem, 5vw, 3rem);
+    line-height: 1.15;
+  }
+
+  .hero-sub {
+    max-width: 44rem;
+    color: var(--site-muted);
+    font-size: 1.125rem;
+  }
+
+  .hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+  }
+
+  .status-badge {
+    display: inline-block;
+    margin: 0;
+    padding: 0.125rem 0.625rem;
+    border: 1px solid var(--site-accent);
+    border-radius: 999px;
+    color: var(--site-accent);
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+
+  main section {
+    padding: 2rem 1rem;
+  }
+
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+    gap: 1rem;
+    padding: 0;
+    list-style: none;
+  }
+
+  .cards li {
+    padding: 1rem;
+    border: 1px solid var(--site-border);
+    border-radius: 0.5rem;
+  }
+
+  .cards h3 {
+    margin-top: 0;
+  }
+}

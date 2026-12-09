@@ -1,0 +1,52 @@
+{
+  "name": "@railyard-ts/core",
+  "version": "0.1.0",
+  "description": "A typed client for the Railway public GraphQL API, and deployStack: an idempotent deploy of a project's services from a typed spec.",
+  "license": "MIT",
+  "author": "Joe Gaudet <joe@joegaudet.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/joegaudet/railyard.git",
+    "directory": "packages/core"
+  },
+  "homepage": "https://ember-workbench.dev/railyard/",
+  "bugs": "https://github.com/joegaudet/railyard/issues",
+  "keywords": [
+    "railway",
+    "deploy",
+    "graphql",
+    "pr-environments"
+  ],
+  "type": "module",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "railyard": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc --build && tsup",
+    "prepack": "node ../../scripts/legal-files.mjs . && tsup"
+  },
+  "devDependencies": {
+    "graphql": "^17.1.0",
+    "tsup": "^8.5.1"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}
